@@ -8,7 +8,7 @@ A container-based development environment for running agentic coding tools in a 
 
 - **Shares project directory with host**: Maps a volume with the source code so that you can see and modify the agent's changes on the host machine - just like if you were running your tool without a container.
 - **Multi-Tool Support**: All agentic coding tools are supported, some built-in, others [via prompt](#adding-tools).
-- **Unified Development Environment**: Single container image with Python, Node.js, Java, .NET, and Shell support
+- **Unified Development Environment**: Single container image with Python, Node.js, Java, .NET, Rust, and Shell support
 - **Isolated SSH**: Dedicated SSH directory for secure Git operations
 - **Low-Maintenance Philosophy**: Always uses latest LTS tool versions, rebuilds container automatically when necessary
 
@@ -106,6 +106,8 @@ The unified container image includes:
 - **Node.js**: Latest LTS via NVM with npm, yarn, and pnpm
 - **Java**: Latest LTS via SDKMAN with Gradle
 - **.NET**: Side-by-side SDK installs for major versions 6, 8, and 10
+- **Rust**: Rust 1.99.1 (minimal profile), native host toolchain and `x86_64-pc-windows-msvc` target
+- **Windows cross-compilation**: LLVM/Clang/LLD 19 and NSIS, with Windows SDK 10.0.26100 and MSVC CRT 14.44.17.14 prepared at `/opt/windows-sdk`. Target-specific compiler and linker settings allow `cargo build --target x86_64-pc-windows-msvc` without downloading the SDK. Project-specific Cargo/npm tools are installed separately.
 - **Shell**: Zsh (default) and Bash with common utilities
 - **Claude CLI**: Pre-installed with per-project authentication
 - **OpenCode**: Pre-installed as an alternative AI coding tool
@@ -215,6 +217,8 @@ The image automatically rebuilds when:
 
 ## Tool / Dependency Versions
 The Dockerfile is configured to pull the latest stable version of each tool (NVM, GitLab CLI, etc.) during the build process. This makes maintenance easy and ensures that we always use current software. It also means that rebuilding the container image may automatically result in newer versions of tools being installed, which could introduce unexpected behavior or breaking changes. If you require specific tool versions, consider pinning them in the Dockerfile.
+
+The Windows build toolchain is pinned separately: Dockerfile build arguments `RUST_VERSION`, `XWIN_VERSION`, `WINDOWS_SDK_VERSION`, and `MSVC_CRT_VERSION` select its versions. Image builds accept Microsoft's SDK/CRT license through `xwin --accept-license` and verify Windows Rust/C linking, resource compilation, and NSIS packaging as the container user.
 
 ## Alternatives
 ### Anthropic DevContainer

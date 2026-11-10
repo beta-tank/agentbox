@@ -30,6 +30,14 @@ AgentBox is a simplified replacement for ClaudeBox. The user was maintaining pat
 - `entrypoint.sh`: Minimal - only sets PATH and creates Python venvs
 - `agentbox`: Main logic - rebuild detection, container lifecycle, mount management
 
+### Rust and Windows MSVC Cross-Compilation
+
+- Rust 1.99.1 uses the minimal rustup profile under the container user's `.cargo`/`.rustup`, with native host and `x86_64-pc-windows-msvc` targets. `ENV PATH` makes it available without shell initialization.
+- Clang/LLVM/LLD use Debian's version 19 packages and `/usr/lib/llvm-19/bin` for MSVC-compatible tools.
+- Pinned xwin prepares Windows SDK 10.0.26100 and MSVC CRT 14.44.17.14 under `/opt/windows-sdk` at image build time, including case-fixing symlinks. Its download cache and executable are then removed.
+- Target-specific C/C++ compiler flags and Cargo linker settings use that SDK without changing native Linux compilation. Cargo/npm cross-build wrappers are not included.
+- A build-time smoke check runs as the agent user: compile a C dependency using Windows headers, archive it, link it into a Rust Windows PE with a resource, and package it with NSIS including a plugin. Full `unlocr` builds require its sources and project-specific dependencies.
+
 ### Rebuild Detection
 Automatic rebuilds are triggered by:
 1. **File changes**: SHA256 hash of Dockerfile + entrypoint.sh stored as Docker image label. Compares on each run.
