@@ -56,6 +56,23 @@ fi
 
 export TERM=xterm-256color
 
+if [ "$TOOL" = opencode ]; then
+    if [ "$HOME" != /home/agent ] ||
+       [ "${XDG_CONFIG_HOME:-}" != /home/agent/.config ] ||
+       [ "${XDG_DATA_HOME:-}" != /home/agent/.local/share ] ||
+       [ "${XDG_STATE_HOME:-}" != /home/agent/.local/state ] ||
+       [ "${XDG_CACHE_HOME:-}" != /home/agent/.cache ] ||
+       [ "${OPENCODE_DB+x}" = x ]; then
+        echo 'Error: OpenCode HOME/XDG/DB overrides conflict with AgentBox mounts' >&2
+        exit 1
+    fi
+    opencode service set disabled true >/dev/null || {
+        status=$?
+        echo "Error: OpenCode private-service bootstrap failed (exit $status)" >&2
+        exit "$status"
+    }
+fi
+
 # Handle terminal size
 if [ -t 0 ]; then
     eval $(resize 2>/dev/null || true)

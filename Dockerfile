@@ -251,7 +251,7 @@ RUN echo 'eval "$(direnv hook bash)"' >> ~/.bashrc && \
 # Add terminal size handling for better TTY support (from ClaudeBox)
 RUN cat >> ~/.zshrc <<'EOF'
 
-if [[ -n "$PS1" ]] && command -v stty >/dev/null; then
+if [[ -o interactive && -t 0 && -t 1 ]] && command -v stty >/dev/null; then
   function _update_size {
     local rows cols
     { stty size } 2>/dev/null | read rows cols
@@ -312,8 +312,11 @@ ARG BUILD_TIMESTAMP=unknown
 RUN curl -fsSL https://claude.ai/install.sh | bash -s stable && \
     zsh -i -c 'which claude && claude --version'
 
-RUN curl -fsSL https://opencode.ai/install | bash && \
-    zsh -i -c 'which opencode && opencode --version'
+ARG OPENCODE_VERSION=2.4.3
+RUN bash -o pipefail -c 'curl -fsSL https://opencode.ai/v2/install | bash -s -- --version "$1" --no-modify-path' _ "$OPENCODE_VERSION" && \
+    OPENCODE_INSTALLED_VERSION="$("$HOME/.opencode/bin/opencode" --version)" && \
+    OPENCODE_INSTALLED_VERSION="${OPENCODE_INSTALLED_VERSION#opencode v}" && \
+    test "$OPENCODE_INSTALLED_VERSION" = "$OPENCODE_VERSION"
 
 # Entrypoint
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

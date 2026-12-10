@@ -26,9 +26,17 @@ AgentBox is a simplified replacement for ClaudeBox. The user was maintaining pat
 ## Implementation Details
 
 ### File Responsibilities
-- `Dockerfile`: Multi-stage build with all language toolchains. Uses `USER agent` (UID 1000)
-- `entrypoint.sh`: Minimal - only sets PATH and creates Python venvs
-- `agentbox`: Main logic - rebuild detection, container lifecycle, mount management
+- `Dockerfile`: Builds toolchains and installs Claude Code from its native stable channel and OpenCode from the native v2 installer. Validates the `OPENCODE_VERSION` pin at build time.
+- `entrypoint.sh`: Initializes the container environment, bootstraps OpenCode's private-server default, and `exec`s the command.
+- `agentbox`: Parses wrapper options, detects rebuilds, selects bind mounts and env files, and `exec`s the container runtime.
+
+### OpenCode v2 Runtime
+
+- The entrypoint calls `opencode service set disabled true` for `--tool opencode`, including shell and tool-help invocations. This writes the service setting into shared config, so it also affects host OpenCode if it uses that directory. The normal client starts a private server in the container; there is no automatic port publication or host service connection. The wrapper does not insert `--standalone`; explicit server options are passed to OpenCode.
+- The host config mount (by default `~/.config/opencode`) holds server config (`opencode.json` or `opencode.jsonc`), global client config (`cli.json`), plugins, and service policy. The shared data mount (by default `~/.local/share/opencode`) holds the SQLite database, sessions, credentials, and supporting data. V2 imports supported legacy credentials into SQLite; backing up `auth.json` alone is insufficient.
+- State is mounted separately per project at `/home/agent/.local/state/opencode`: prompt history, model selections, plugin metadata, and runtime files such as a registry if a service was started explicitly. The host's own OpenCode state is not mounted. `/home/agent/.cache/opencode` lives in the ephemeral container. For a downgrade, restore a verified pre-upgrade config/data set and matching build inputs; per-project state and a private server do not isolate writes to the shared database.
+- Nonempty host `XDG_CONFIG_HOME` and `XDG_DATA_HOME` must be absolute. The container receives fixed `HOME` and XDG locations. `~/.agentbox/.env` loads before the project `.env`, so project values take precedence and reach the in-container server. The wrapper rejects reserved HOME/XDG/OpenCode DB, server, and config overrides from these files. `--ignore-dot-env` skips both env files, including the global `AGENTBOX_EXTRA_HOSTS` setting. The project `.env` remains visible in the workspace.
+- The argument parser stops at `--`: the remaining tokens are passed to the selected tool with quoting preserved, including names reserved by the wrapper. `agentbox shell [COMMAND [ARGS...]]` instead executes the command directly in the container, defaulting to Zsh.
 
 ### Rust and Windows MSVC Cross-Compilation
 
@@ -39,15 +47,11 @@ AgentBox is a simplified replacement for ClaudeBox. The user was maintaining pat
 - A build-time smoke check runs as the agent user: compile a C dependency using Windows headers, archive it, link it into a Rust Windows PE with a resource, and package it with NSIS including a plugin. Full `unlocr` builds require its sources and project-specific dependencies.
 
 ### Rebuild Detection
-Automatic rebuilds are triggered by:
-1. **File changes**: SHA256 hash of Dockerfile + entrypoint.sh stored as Docker image label. Compares on each run.
-2. **Time-based**: If image is older than 48 hours, rebuild automatically to get latest tool versions (Claude Code/OpenCode).
-
-This ensures tools stay updated without manual intervention or version checking overhead.
+The launcher compares the combined SHA256 hashes of `Dockerfile` and `entrypoint.sh` with the image's `agentbox.hash` label. It builds if the image or label is missing, if the hashes differ, or if `--rebuild` is passed. An image build does not prune images. The build context allowlists only `Dockerfile`, `entrypoint.sh`, and `.dockerignore`.
 
 ### Container Lifecycle
 1. Detect container runtime (Docker or Podman)
-2. Compare hashes → rebuild if needed (on rebuild: build new image, auto-prune dangling images)
+2. Check the image hash and rebuild if needed
 3. Run ephemeral container with all mounts
 4. Container removed automatically on exit
 
@@ -63,7 +67,7 @@ AgentBox supports both Docker and Podman via automatic detection:
 **Runtime Variable**: Set once at startup in `main()`, used throughout via `$RUNTIME` variable substitution.
 
 **Compatibility**: All Docker commands used are Podman-compatible:
-- `build`, `run`, `inspect`, `image prune` - identical syntax
+- `build`, `run`, `inspect` - identical syntax
 - All flags (`--rm`, `-it`, `-v`, `--env`, etc.) - fully compatible
 - SELinux `:z` flag - supported by both runtimes
 - Labels system - identical implementation
@@ -78,9 +82,6 @@ AgentBox supports both Docker and Podman via automatic detection:
 - Without this flag, Podman's user namespace mapping causes ownership mismatches on mounted volumes
 - This flag is not supported by Docker, so it's only added when using Podman
 
-### Image Cleanup Strategy
-After each successful rebuild, `$RUNTIME image prune -f --filter "label=agentbox.version"` removes dangling agentbox images. This prevents accumulation over time without manual intervention.
-
 ### Mount Points
 ```bash
 $PROJECT_DIR            # Project directory (mounted at full host path)
@@ -94,14 +95,29 @@ $PROJECT_DIR            # Project directory (mounted at full host path)
 /home/agent/.shell_history  # History directory (HISTFILE env var points to zsh_history inside)
 /home/agent/.claude     # Claude config
 /home/agent/.config/opencode  # OpenCode config
-/home/agent/.local/share/opencode  # OpenCode auth
+/home/agent/.local/share/opencode  # OpenCode shared data (database, sessions, credentials)
+/home/agent/.local/state/opencode  # OpenCode per-project state
 ```
 
-## Testing Status
-- Basic functionality verified (help command, shell mode)
-- Full Docker build/run cycle needs real environment testing
-- Multi-project isolation designed but not stress-tested
-- SSH operations need testing with actual Git repositories
+## Testing
+
+From the repository root, no container runtime required:
+
+```bash
+bash -n agentbox
+bash -n entrypoint.sh
+./agentbox --help
+```
+
+On a host with Docker or Podman, use isolated OpenCode config/data and a test workspace for CLI smoke checks:
+
+```bash
+agentbox --tool opencode -- --help
+agentbox --tool opencode -- run --help
+agentbox --tool opencode shell opencode debug paths
+```
+
+The [v2 integration results](plans/0001-opencode-v2-migration/results_step_09.md) record the actual Docker runs for `run`, TUI, shell, env, and concurrent projects on a copied database. The [cutover results](plans/0001-opencode-v2-migration/results_step_11.md) cover production migration, container recreation, and persistence.
 
 ## Potential Future Improvements
 
@@ -158,9 +174,7 @@ The `agentbox` script has these key functions:
 
 3. **Container Naming**: `agentbox-<hash>` pattern ensures per-project container isolation (separate caches and history, but shared tool authentication)
 
-4. **Shell Mode**: When using `shell` command, execution goes through zsh even for bash (ensures environment is loaded)
-
-5. **Admin Mode**: `--admin` flag doesn't actually grant sudo (would need Dockerfile changes) - currently just shows a message
+4. **Admin Mode**: `shell --admin` prints an admin banner before running the shell or command; it does not grant privileges.
 
 ## File Count
 - Core files: 3 (Dockerfile, entrypoint.sh, agentbox)
