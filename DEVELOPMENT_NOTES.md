@@ -97,6 +97,7 @@ $PROJECT_DIR            # Project directory (mounted at full host path)
 /home/agent/.config/opencode  # OpenCode config
 /home/agent/.local/share/opencode  # OpenCode shared data (database, sessions, credentials)
 /home/agent/.local/state/opencode  # OpenCode per-project state
+/home/agent/.context-mode   # Context Mode data when running OpenCode (from ~/.agentbox/context-mode)
 ```
 
 ## Testing

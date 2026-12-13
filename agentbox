@@ -314,17 +314,19 @@ run_container() {
         local opencode_config_dir="${XDG_CONFIG_HOME:-${HOME}/.config}/opencode"
         local opencode_data_dir="${XDG_DATA_HOME:-${HOME}/.local/share}/opencode"
         local opencode_state_dir="${project_data_dir}/opencode-state"
+        local context_mode_dir="${HOME}/.agentbox/context-mode"
         if [[ "$opencode_config_dir" != /* || "$opencode_data_dir" != /* ]]; then
             log_error "OpenCode host XDG roots must be absolute paths"
             return 1
         fi
 
-        mkdir -p "$opencode_config_dir" "$opencode_data_dir" "$opencode_state_dir"
+        mkdir -p "$opencode_config_dir" "$opencode_data_dir" "$opencode_state_dir" "$context_mode_dir"
 
         mount_opts+=(
             -v "${opencode_config_dir}:/home/agent/.config/opencode"
             -v "${opencode_data_dir}:/home/agent/.local/share/opencode"
             -v "${opencode_state_dir}:/home/agent/.local/state/opencode"
+            -v "${context_mode_dir}:/home/agent/.context-mode:z"
             --env "HOME=/home/agent"
             --env "XDG_CONFIG_HOME=/home/agent/.config"
             --env "XDG_DATA_HOME=/home/agent/.local/share"

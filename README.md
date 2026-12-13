@@ -195,8 +195,11 @@ Claude shares `~/.claude` across AgentBox projects. OpenCode uses read-write bin
 | `~/.config/opencode` | `/home/agent/.config/opencode` | Shared server config, CLI settings, plugins, and service policy |
 | `~/.local/share/opencode` | `/home/agent/.local/share/opencode` | Shared database, sessions, and credentials |
 | `~/.agentbox/projects/<container-name>/opencode-state` | `/home/agent/.local/state/opencode` | Per-project prompt history and other runtime state |
+| `~/.agentbox/context-mode` | `/home/agent/.context-mode` | Context Mode databases, policy, and setup backups |
 
 Absolute host `XDG_CONFIG_HOME` and `XDG_DATA_HOME` override the first two sources. OpenCode's own cache is disposable.
+
+To install [Context Mode](https://github.com/mksglu/context-mode/blob/main/docs/install/opencode.md), run `agentbox --tool opencode -- plugin add context-mode`. OpenCode can download the plugin again when its cache is empty. If you set `CONTEXT_MODE_DATA_DIR`, point it to a persistent mount inside the container.
 
 AgentBox disables automatic use of the shared OpenCode service in the mounted config, so normal launches use a private server inside the container with no published port. That service setting also applies to a host CLI using the same config. An explicit `--server` can still select a different server.
 
