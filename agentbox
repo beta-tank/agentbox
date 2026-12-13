@@ -335,6 +335,15 @@ run_container() {
         )
 
         log_info "OpenCode configuration, data and per-project state mounted"
+
+        local wslg_pulse_socket=/mnt/wslg/PulseServer
+        if [[ -S "$wslg_pulse_socket" ]]; then
+            mount_opts+=(
+                --mount "type=bind,source=$wslg_pulse_socket,target=$wslg_pulse_socket,readonly"
+                --env "PULSE_SERVER=unix:$wslg_pulse_socket"
+            )
+            log_info "WSLg audio socket mounted"
+        fi
     else
         local claude_dir="${HOME}/.claude"
 

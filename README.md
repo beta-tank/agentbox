@@ -203,6 +203,8 @@ To install [Context Mode](https://github.com/mksglu/context-mode/blob/main/docs/
 
 AgentBox disables automatic use of the shared OpenCode service in the mounted config, so normal launches use a private server inside the container with no published port. That service setting also applies to a host CLI using the same config. An explicit `--server` can still select a different server.
 
+On WSL2 with WSLg, AgentBox forwards audio to Windows for OpenCode by mounting `/mnt/wslg/PulseServer` when the socket exists. The container runtime must be able to bind-mount that socket. Enable `attention.sound` in `cli.json` to hear OpenCode alerts.
+
 **Back up before upgrading from v1.** The v2 migrator writes to the shared host data directory. A downgrade requires restoring the matching pre-upgrade config and data from backup; do not open the migrated database with v1. See the [OpenCode migration guide](https://opencode.ai/docs/migrate-v1/).
 
 ## Advanced Usage

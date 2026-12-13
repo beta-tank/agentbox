@@ -38,6 +38,8 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
         default-jdk maven gradle \
         # ICU is required by .NET (globalization) and libunwind for stack unwinding
         libicu-dev libunwind8 \
+        # OpenCode audio over WSLg
+        libpulse0 \
         # Search tools
         ripgrep fd-find && \
     # Setup locale
