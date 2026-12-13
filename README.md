@@ -8,9 +8,9 @@ A container-based development environment for running agentic coding tools in a 
 
 - **Shares project directory with host**: Maps a volume with the source code so that you can see and modify the agent's changes on the host machine - just like if you were running your tool without a container.
 - **Multi-Tool Support**: All agentic coding tools are supported, some built-in, others [via prompt](#adding-tools).
-- **Unified Development Environment**: Single container image with Python, Node.js, Java, .NET, and Shell support
+- **Unified Development Environment**: Single container image with Python, Node.js, Java, .NET, Rust, and Shell support
 - **Isolated SSH**: Dedicated SSH directory for secure Git operations
-- **Low-Maintenance Philosophy**: Always uses latest LTS tool versions, rebuilds container automatically when necessary
+- **Automatic Builds**: Builds the image when missing or when `Dockerfile` or `entrypoint.sh` changes
 
 ## Requirements
 
@@ -59,24 +59,26 @@ agentbox --tool opencode
 # Or set via environment variable
 AGENTBOX_TOOL=opencode agentbox
 
-# Show available commands
+# Show AgentBox options
 agentbox --help
 
-# Non-agentbox CLI flags are passed through to claude.
-# For example, to continue the most recent session
-agentbox -c
+# Show OpenCode options
+agentbox --tool opencode -- --help
+
+# Continue the most recent Claude session (with the default tool)
+agentbox -- -c
 
 # Mount additional directories for multi-project access
 agentbox --add-dir ~/proj1 --add-dir ~/proj2
 
-# Start shell with sudo privileges
-agentbox shell --admin
+# Start a container shell
+agentbox shell
 
 # Set up SSH keys for AgentBox
 agentbox ssh-init
 ```
 
-**Note**: Tool selection via `--tool` flag takes precedence over the `AGENTBOX_TOOL` environment variable.
+`--tool` takes precedence over `AGENTBOX_TOOL`. Put AgentBox options before `--`; the wrapper consumes the separator and sends everything after it to the selected tool. Without it, names like `--help`, `-p`, and `shell` are interpreted by AgentBox.
 
 ## How It Works
 
@@ -95,7 +97,7 @@ Persistent data (survives container removal):
   Cache: ~/.cache/agentbox/agentbox-<hash>/
   History: ~/.agentbox/projects/agentbox-<hash>/history/
   Claude: ~/.claude
-  OpenCode: ~/.config/opencode and ~/.local/share/opencode
+  OpenCode: shared config/data and per-project state (see below)
 ```
 
 ## Languages and Tools
@@ -106,8 +108,10 @@ The unified container image includes:
 - **Node.js**: Latest LTS via NVM with npm, yarn, and pnpm
 - **Java**: Latest LTS via SDKMAN with Gradle
 - **.NET**: Side-by-side SDK installs for major versions 6, 8, and 10
+- **Rust**: Rust 1.99.1 (minimal profile), native host toolchain and `x86_64-pc-windows-msvc` target
+- **Windows cross-compilation**: LLVM/Clang/LLD 19 and NSIS, with Windows SDK 10.0.26100 and MSVC CRT 14.44.17.14 prepared at `/opt/windows-sdk`. Target-specific compiler and linker settings allow `cargo build --target x86_64-pc-windows-msvc` without downloading the SDK. Project-specific Cargo/npm tools are installed separately.
 - **Shell**: Zsh (default) and Bash with common utilities
-- **Claude CLI**: Pre-installed with per-project authentication
+- **Claude CLI**: Pre-installed with shared authentication
 - **OpenCode**: Pre-installed as an alternative AI coding tool
 
 ## Authenticating to Git or other SCC Providers
@@ -182,16 +186,26 @@ Package manager caches are stored in `~/.cache/agentbox/<container-name>/`:
 ### Shell History
 Zsh history is preserved in `~/.agentbox/projects/<container-name>/history`
 
-### Tool Authentication
+### Tool Data
 
-Both tools use bind mounts to share authentication across all AgentBox projects:
+Claude shares `~/.claude` across AgentBox projects. OpenCode uses read-write bind mounts:
 
-**Claude CLI**:
-- `~/.claude` mounted at `/home/agent/.claude`
+| Host source (defaults shown) | Container destination | Contents |
+| --- | --- | --- |
+| `~/.config/opencode` | `/home/agent/.config/opencode` | Shared server config, CLI settings, plugins, and service policy |
+| `~/.local/share/opencode` | `/home/agent/.local/share/opencode` | Shared database, sessions, and credentials |
+| `~/.agentbox/projects/<container-name>/opencode-state` | `/home/agent/.local/state/opencode` | Per-project prompt history and other runtime state |
+| `~/.agentbox/context-mode` | `/home/agent/.context-mode` | Context Mode databases, policy, and setup backups |
 
-**OpenCode**:
-- Config: `~/.config/opencode` mounted at `/home/agent/.config/opencode`
-- Auth: `~/.local/share/opencode` mounted at `/home/agent/.local/share/opencode`
+Absolute host `XDG_CONFIG_HOME` and `XDG_DATA_HOME` override the first two sources. OpenCode's own cache is disposable.
+
+To install [Context Mode](https://github.com/mksglu/context-mode/blob/main/docs/install/opencode.md), run `agentbox --tool opencode -- plugin add context-mode`. OpenCode can download the plugin again when its cache is empty. If you set `CONTEXT_MODE_DATA_DIR`, point it to a persistent mount inside the container.
+
+AgentBox disables automatic use of the shared OpenCode service in the mounted config, so normal launches use a private server inside the container with no published port. That service setting also applies to a host CLI using the same config. An explicit `--server` can still select a different server.
+
+On WSL2 with WSLg, AgentBox forwards audio to Windows for OpenCode by mounting `/mnt/wslg/PulseServer` when the socket exists. The container runtime must be able to bind-mount that socket. Enable `attention.sound` in `cli.json` to hear OpenCode alerts.
+
+**Back up before upgrading from v1.** The v2 migrator writes to the shared host data directory. A downgrade requires restoring the matching pre-upgrade config and data from backup; do not open the migrated database with v1. See the [OpenCode migration guide](https://opencode.ai/docs/migrate-v1/).
 
 ## Advanced Usage
 
@@ -200,7 +214,7 @@ If you need to run a single command in the containerized environment without sta
 
 ```bash
 # Run any command
-agentbox npm test
+agentbox shell npm test
 ```
 
 ### Rebuild Control
@@ -209,12 +223,14 @@ agentbox npm test
 agentbox --rebuild
 ```
 
-The image automatically rebuilds when:
-- Dockerfile or entrypoint.sh changes
-- Image is older than 48 hours (to get latest tool versions)
+AgentBox rebuilds when the image is missing or its stored hash of `Dockerfile` and `entrypoint.sh` is missing or differs. `--rebuild` forces a build.
 
 ## Tool / Dependency Versions
-The Dockerfile is configured to pull the latest stable version of each tool (NVM, GitLab CLI, etc.) during the build process. This makes maintenance easy and ensures that we always use current software. It also means that rebuilding the container image may automatically result in newer versions of tools being installed, which could introduce unexpected behavior or breaking changes. If you require specific tool versions, consider pinning them in the Dockerfile.
+Each AgentBox image build installs the latest OpenCode v2 release. Use `agentbox --rebuild` to refresh an existing image. For a manual image build, `--build-arg OPENCODE_VERSION=<version>` selects a specific release. To keep the runtime on the version installed in the image, disable OpenCode's own updater in the shared config (`"update": "disable"`, or `"autoupdate": false` in legacy config).
+
+Other tools follow their Dockerfile pins or installer channels; rebuilding can pick up updates to unpinned tools.
+
+The Windows build toolchain is pinned separately: Dockerfile build arguments `RUST_VERSION`, `XWIN_VERSION`, `WINDOWS_SDK_VERSION`, and `MSVC_CRT_VERSION` select its versions. Image builds accept Microsoft's SDK/CRT license through `xwin --accept-license` and verify Windows Rust/C linking, resource compilation, and NSIS packaging as the container user.
 
 ## Alternatives
 ### Anthropic DevContainer

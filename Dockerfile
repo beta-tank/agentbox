@@ -20,6 +20,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
         git vim nano tmux htop tree direnv \
         # Build tools
         build-essential gcc g++ make cmake pkg-config \
+        clang-19 lld-19 llvm-19 nsis file \
         # Shell and utilities
         zsh bash-completion locales \
         # Network tools
@@ -37,6 +38,8 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
         default-jdk maven gradle \
         # ICU is required by .NET (globalization) and libunwind for stack unwinding
         libicu-dev libunwind8 \
+        # OpenCode audio over WSLg
+        libpulse0 \
         # Search tools
         ripgrep fd-find && \
     # Setup locale
@@ -45,6 +48,38 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     # Cleanup
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
+
+ENV PATH="/usr/lib/llvm-19/bin:${PATH}"
+RUN ln -s clang /usr/lib/llvm-19/bin/clang-cl
+
+ARG XWIN_VERSION=0.10.0
+ARG WINDOWS_SDK_VERSION=10.0.26100
+ARG MSVC_CRT_VERSION=14.44.17.14
+RUN set -eu; \
+    case "$(dpkg --print-architecture)" in \
+        amd64) XWIN_ARCH=x86_64 ;; \
+        arm64) XWIN_ARCH=aarch64 ;; \
+        *) echo 'Windows SDK preparation requires an amd64 or arm64 host' >&2; exit 1 ;; \
+    esac; \
+    XWIN_PREFIX="xwin-${XWIN_VERSION}-${XWIN_ARCH}-unknown-linux-musl"; \
+    XWIN_URL="https://github.com/Jake-Shadle/xwin/releases/download/${XWIN_VERSION}/${XWIN_PREFIX}.tar.gz"; \
+    curl -fsSL "$XWIN_URL" -o /tmp/xwin.tar.gz; \
+    printf '%s  %s\n' "$(curl -fsSL "${XWIN_URL}.sha256")" /tmp/xwin.tar.gz | sha256sum -c -; \
+    tar -xzf /tmp/xwin.tar.gz -C /tmp; \
+    /tmp/${XWIN_PREFIX}/xwin --accept-license --arch x86_64 \
+        --sdk-version "$WINDOWS_SDK_VERSION" --crt-version "$MSVC_CRT_VERSION" \
+        --cache-dir /tmp/xwin-cache splat --output /opt/windows-sdk; \
+    chmod -R a+rX /opt/windows-sdk; \
+    rm -rf /tmp/xwin.tar.gz /tmp/${XWIN_PREFIX} /tmp/xwin-cache
+
+# Scope cross-compilation settings to Windows so host build scripts still use Linux tools.
+ENV CC_x86_64_pc_windows_msvc="clang-cl" \
+    CXX_x86_64_pc_windows_msvc="clang-cl" \
+    AR_x86_64_pc_windows_msvc="llvm-lib" \
+    CFLAGS_x86_64_pc_windows_msvc="--target=x86_64-pc-windows-msvc -Wno-unused-command-line-argument /vctoolsdir /opt/windows-sdk/crt /winsdkdir /opt/windows-sdk/sdk" \
+    CXXFLAGS_x86_64_pc_windows_msvc="--target=x86_64-pc-windows-msvc -Wno-unused-command-line-argument /vctoolsdir /opt/windows-sdk/crt /winsdkdir /opt/windows-sdk/sdk" \
+    CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER="lld-link" \
+    CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS="-Lnative=/opt/windows-sdk/crt/lib/x86_64 -Lnative=/opt/windows-sdk/sdk/lib/um/x86_64 -Lnative=/opt/windows-sdk/sdk/lib/ucrt/x86_64"
 
 # Install GitHub CLI
 RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg | \
@@ -80,6 +115,59 @@ RUN groupadd -g ${GROUP_ID} ${USERNAME} || true && \
 # Switch to user for language installations
 USER ${USERNAME}
 WORKDIR /home/${USERNAME}
+
+ARG RUST_VERSION=1.99.1
+ENV CARGO_HOME="/home/${USERNAME}/.cargo" \
+    RUSTUP_HOME="/home/${USERNAME}/.rustup"
+ENV PATH="${CARGO_HOME}/bin:${PATH}"
+RUN curl -fsSL https://sh.rustup.rs -o /tmp/rustup-init.sh && \
+    sh /tmp/rustup-init.sh -y --no-modify-path --profile minimal \
+        --default-toolchain "$RUST_VERSION" --target x86_64-pc-windows-msvc && \
+    rm /tmp/rustup-init.sh && \
+    rustc --version && cargo --version && rustup target list --installed
+
+RUN <<'EOF'
+set -eu
+SMOKE_DIR=$(mktemp -d)
+cd "$SMOKE_DIR"
+cat > native.c <<'C'
+#include <windows.h>
+#include <stdio.h>
+int native_check(void) {
+    puts("Windows MSVC toolchain");
+    return GetCurrentProcessId() == 0;
+}
+C
+cat > main.rs <<'RS'
+extern "C" { fn native_check() -> i32; }
+fn main() { std::process::exit(unsafe { native_check() }); }
+RS
+cat > smoke.rc <<'RC'
+1 RCDATA { 1, 2, 3 }
+RC
+clang-cl $CFLAGS_x86_64_pc_windows_msvc /c native.c /Fonative.obj
+llvm-lib /out:native.lib native.obj
+llvm-rc /fo smoke.res smoke.rc
+rustc --target x86_64-pc-windows-msvc -C linker=lld-link \
+    $CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS \
+    -L native=. -l static=native -C link-arg=smoke.res main.rs -o smoke.exe
+file smoke.exe
+llvm-readobj --file-headers smoke.exe
+cat > smoke.nsi <<'NSI'
+Name "Toolchain smoke test"
+OutFile "smoke-setup.exe"
+InstallDir "$TEMP\agentbox-toolchain"
+Section
+SetOutPath "$INSTDIR"
+File "smoke.exe"
+nsExec::Exec '"$SYSDIR\cmd.exe" /c exit 0'
+SectionEnd
+NSI
+makensis -V2 smoke.nsi
+file smoke-setup.exe
+cd /
+rm -rf "$SMOKE_DIR"
+EOF
 
 # Install uv for Python package management
 RUN curl -LsSf https://astral.sh/uv/install.sh | sh && \
@@ -165,7 +253,7 @@ RUN echo 'eval "$(direnv hook bash)"' >> ~/.bashrc && \
 # Add terminal size handling for better TTY support (from ClaudeBox)
 RUN cat >> ~/.zshrc <<'EOF'
 
-if [[ -n "$PS1" ]] && command -v stty >/dev/null; then
+if [[ -o interactive && -t 0 && -t 1 ]] && command -v stty >/dev/null; then
   function _update_size {
     local rows cols
     { stty size } 2>/dev/null | read rows cols
@@ -218,16 +306,14 @@ RUN chmod +x /usr/local/bin/entrypoint.sh
 # Set the user for runtime
 USER ${USERNAME}
 
-# Using BUILD_TIMESTAMP as a build arg that changes on every invocation invalidates
-# Docker's cache for this layer and following layers, forcing reinstall even when
-# Dockerfile hasn't changed. This ensures fresh installs on explicit rebuilds instead
-# of relying on unpredictable auto-update timing.
+# AgentBox changes BUILD_TIMESTAMP on each build to refresh the Claude and OpenCode install layers.
 ARG BUILD_TIMESTAMP=unknown
 RUN curl -fsSL https://claude.ai/install.sh | bash -s stable && \
     zsh -i -c 'which claude && claude --version'
 
-RUN curl -fsSL https://opencode.ai/install | bash && \
-    zsh -i -c 'which opencode && opencode --version'
+ARG OPENCODE_VERSION=""
+RUN bash -o pipefail -c 'curl -fsSL https://opencode.ai/v2/install | VERSION="$1" bash -s -- --no-modify-path' _ "$OPENCODE_VERSION" && \
+    "$HOME/.opencode/bin/opencode" --version
 
 # Entrypoint
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
