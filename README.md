@@ -221,7 +221,7 @@ agentbox --rebuild
 AgentBox rebuilds when the image is missing or its stored hash of `Dockerfile` and `entrypoint.sh` is missing or differs. `--rebuild` forces a build.
 
 ## Tool / Dependency Versions
-OpenCode v2 is pinned to **2.4.3** by `OPENCODE_VERSION` in `Dockerfile` and installed as a binary with the v2 installer. Change the pin and rebuild to upgrade the image. To keep the runtime on that version, disable OpenCode's own updater in the shared config (`"update": "disable"`, or `"autoupdate": false` in legacy config).
+Each AgentBox image build installs the latest OpenCode v2 release. Use `agentbox --rebuild` to refresh an existing image. For a manual image build, `--build-arg OPENCODE_VERSION=<version>` selects a specific release. To keep the runtime on the version installed in the image, disable OpenCode's own updater in the shared config (`"update": "disable"`, or `"autoupdate": false` in legacy config).
 
 Other tools follow their Dockerfile pins or installer channels; rebuilding can pick up updates to unpinned tools.
 

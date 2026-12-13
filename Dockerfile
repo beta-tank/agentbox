@@ -304,19 +304,14 @@ RUN chmod +x /usr/local/bin/entrypoint.sh
 # Set the user for runtime
 USER ${USERNAME}
 
-# Using BUILD_TIMESTAMP as a build arg that changes on every invocation invalidates
-# Docker's cache for this layer and following layers, forcing reinstall even when
-# Dockerfile hasn't changed. This ensures fresh installs on explicit rebuilds instead
-# of relying on unpredictable auto-update timing.
+# AgentBox changes BUILD_TIMESTAMP on each build to refresh the Claude and OpenCode install layers.
 ARG BUILD_TIMESTAMP=unknown
 RUN curl -fsSL https://claude.ai/install.sh | bash -s stable && \
     zsh -i -c 'which claude && claude --version'
 
-ARG OPENCODE_VERSION=2.4.3
-RUN bash -o pipefail -c 'curl -fsSL https://opencode.ai/v2/install | bash -s -- --version "$1" --no-modify-path' _ "$OPENCODE_VERSION" && \
-    OPENCODE_INSTALLED_VERSION="$("$HOME/.opencode/bin/opencode" --version)" && \
-    OPENCODE_INSTALLED_VERSION="${OPENCODE_INSTALLED_VERSION#opencode v}" && \
-    test "$OPENCODE_INSTALLED_VERSION" = "$OPENCODE_VERSION"
+ARG OPENCODE_VERSION=""
+RUN bash -o pipefail -c 'curl -fsSL https://opencode.ai/v2/install | VERSION="$1" bash -s -- --no-modify-path' _ "$OPENCODE_VERSION" && \
+    "$HOME/.opencode/bin/opencode" --version
 
 # Entrypoint
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

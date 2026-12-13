@@ -26,7 +26,7 @@ AgentBox is a simplified replacement for ClaudeBox. The user was maintaining pat
 ## Implementation Details
 
 ### File Responsibilities
-- `Dockerfile`: Builds toolchains and installs Claude Code from its native stable channel and OpenCode from the native v2 installer. Validates the `OPENCODE_VERSION` pin at build time.
+- `Dockerfile`: Builds toolchains and installs Claude Code from its native stable channel and OpenCode from the native v2 installer's latest release channel by default.
 - `entrypoint.sh`: Initializes the container environment, bootstraps OpenCode's private-server default, and `exec`s the command.
 - `agentbox`: Parses wrapper options, detects rebuilds, selects bind mounts and env files, and `exec`s the container runtime.
 
