@@ -108,7 +108,8 @@ The unified container image includes:
 - **Node.js**: Latest LTS via NVM with npm, yarn, and pnpm
 - **Java**: Latest LTS via SDKMAN with Gradle
 - **.NET**: Side-by-side SDK installs for major versions 6, 8, and 10
-- **Rust**: Rust 1.99.1 (minimal profile), native host toolchain and `x86_64-pc-windows-msvc` target
+- **Rust**: Rust 1.99.1 by default; Rust 1.101.0 with rustfmt and Clippy is available via `rust-toolchain.toml` or `cargo +1.101.0`. Both include `x86_64-pc-windows-msvc`.
+- **Headless GPUI**: Fontconfig, DejaVu, X11/Wayland development libraries, and Mesa Lavapipe for software Vulkan. Allow 15–25 GiB for GPUI builds and caches; start with `cargo test -j 4`.
 - **Windows cross-compilation**: LLVM/Clang/LLD 19 and NSIS, with Windows SDK 10.0.26100 and MSVC CRT 14.44.17.14 prepared at `/opt/windows-sdk`. Target-specific compiler and linker settings allow `cargo build --target x86_64-pc-windows-msvc` without downloading the SDK. Project-specific Cargo/npm tools are installed separately.
 - **Shell**: Zsh (default) and Bash with common utilities
 - **Claude CLI**: Pre-installed with shared authentication
@@ -182,6 +183,7 @@ Package manager caches are stored in `~/.cache/agentbox/<container-name>/`:
 - Maven artifacts: `~/.cache/agentbox/<container-name>/maven`
 - Gradle cache: `~/.cache/agentbox/<container-name>/gradle`
 - NuGet packages: `~/.cache/agentbox/<container-name>/nuget`
+- Cargo registry and Git dependencies: `~/.cache/agentbox/<container-name>/cargo`. For offline builds, run `cargo fetch --locked` in AgentBox, then verify with `cargo build --locked --offline`.
 
 ### Shell History
 Zsh history is preserved in `~/.agentbox/projects/<container-name>/history`

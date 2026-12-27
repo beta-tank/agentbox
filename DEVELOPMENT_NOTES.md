@@ -41,6 +41,8 @@ AgentBox is a simplified replacement for ClaudeBox. The user was maintaining pat
 ### Rust and Windows MSVC Cross-Compilation
 
 - Rust 1.99.1 uses the minimal rustup profile under the container user's `.cargo`/`.rustup`, with native host and `x86_64-pc-windows-msvc` targets. `ENV PATH` makes it available without shell initialization.
+- Rust 1.101.0 is installed alongside the default for Launchy, with rustfmt, Clippy, and its own MSVC target. Only Cargo's registry and Git caches persist per project; rustup and its installed toolchains stay in the image.
+- Mesa provides a CPU Vulkan adapter for headless GPUI. The image creates `/run/user/<uid>` (`XDG_RUNTIME_DIR`) and `/tmp/opencode` with mode 0700, owned by the agent.
 - Clang/LLVM/LLD use Debian's version 19 packages and `/usr/lib/llvm-19/bin` for MSVC-compatible tools.
 - Pinned xwin prepares Windows SDK 10.0.26100 and MSVC CRT 14.44.17.14 under `/opt/windows-sdk` at image build time, including case-fixing symlinks. Its download cache and executable are then removed.
 - Target-specific C/C++ compiler flags and Cargo linker settings use that SDK without changing native Linux compilation. Cargo/npm cross-build wrappers are not included.

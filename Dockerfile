@@ -7,12 +7,17 @@ ENV LANG=en_US.UTF-8
 ENV LANGUAGE=en_US:en
 ENV LC_ALL=en_US.UTF-8
 
+# Bootstrap HTTPS before Debian's ca-certificates package is installed.
+COPY --from=buildpack-deps:trixie-curl /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+
 # Install system dependencies and essential tools
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
     rm -f /etc/apt/apt.conf.d/docker-clean && \
     echo 'Binary::apt::APT::Keep-Downloaded-Packages "true";' > /etc/apt/apt.conf.d/keep-cache && \
-    apt-get update && \
+    sed -i '/^URIs:/s|http://|https://|g' /etc/apt/sources.list.d/debian.sources && \
+    export SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt && \
+    apt-get -o APT::Update::Error-Mode=any update && \
     apt-get install -y --no-install-recommends \
         # Essential tools
         ca-certificates curl wget gnupg lsb-release sudo \
@@ -33,7 +38,11 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
         procps psmisc \
         # Python build dependencies
         python3-dev python3-pip python3-venv \
-        libssl-dev libffi-dev \
+        libssl-dev libffi-dev libzstd-dev \
+        # GPUI and headless rendering via Mesa Lavapipe
+        libfontconfig-dev libfreetype-dev libxkbcommon-dev libxkbcommon-x11-dev \
+        libx11-dev libx11-xcb-dev libxcb1-dev libwayland-dev libasound2-dev \
+        fontconfig fonts-dejavu-core libvulkan1 mesa-vulkan-drivers vulkan-tools \
         # Java dependencies
         default-jdk maven gradle \
         # ICU is required by .NET (globalization) and libunwind for stack unwinding
@@ -106,11 +115,13 @@ RUN ARCH=$(dpkg --print-architecture) && \
 ARG USER_ID=1000
 ARG GROUP_ID=1000
 ARG USERNAME=agent
+ENV XDG_RUNTIME_DIR="/run/user/${USER_ID}"
 
 RUN groupadd -g ${GROUP_ID} ${USERNAME} || true && \
     useradd -m -u ${USER_ID} -g ${GROUP_ID} -s /bin/zsh ${USERNAME} && \
     echo "${USERNAME} ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/${USERNAME} && \
-    chmod 0440 /etc/sudoers.d/${USERNAME}
+    chmod 0440 /etc/sudoers.d/${USERNAME} && \
+    install -d -m 0700 -o "${USER_ID}" -g "${GROUP_ID}" "$XDG_RUNTIME_DIR" /tmp/opencode
 
 # Switch to user for language installations
 USER ${USERNAME}
@@ -125,6 +136,11 @@ RUN curl -fsSL https://sh.rustup.rs -o /tmp/rustup-init.sh && \
         --default-toolchain "$RUST_VERSION" --target x86_64-pc-windows-msvc && \
     rm /tmp/rustup-init.sh && \
     rustc --version && cargo --version && rustup target list --installed
+
+RUN rustup toolchain install 1.101.0 --profile minimal \
+        --component rustfmt,clippy --target x86_64-pc-windows-msvc && \
+    rustup component list --toolchain 1.101.0 --installed && \
+    rustup target list --toolchain 1.101.0 --installed
 
 RUN <<'EOF'
 set -eu

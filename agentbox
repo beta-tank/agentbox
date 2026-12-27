@@ -289,7 +289,8 @@ run_container() {
 
     # Mount cache directories for package managers
     local cache_dir="${HOME}/.cache/agentbox/${container_name}"
-    mkdir -p "${cache_dir}/npm" "${cache_dir}/pip" "${cache_dir}/maven" "${cache_dir}/gradle" "${cache_dir}/nuget"
+    mkdir -p "${cache_dir}/npm" "${cache_dir}/pip" "${cache_dir}/maven" "${cache_dir}/gradle" \
+        "${cache_dir}/nuget" "${cache_dir}/cargo/registry" "${cache_dir}/cargo/git" || return 1
 
     mount_opts+=(
         -v "${cache_dir}/npm:/home/agent/.npm"
@@ -297,6 +298,8 @@ run_container() {
         -v "${cache_dir}/maven:/home/agent/.m2"
         -v "${cache_dir}/gradle:/home/agent/.gradle"
         -v "${cache_dir}/nuget:/home/agent/.nuget/packages"
+        -v "${cache_dir}/cargo/registry:/home/agent/.cargo/registry:z"
+        -v "${cache_dir}/cargo/git:/home/agent/.cargo/git:z"
     )
 
     # Mount per-project persistent data
